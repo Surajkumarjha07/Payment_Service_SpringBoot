@@ -10,6 +10,10 @@ public class PaymentDoneDTO {
     @JsonProperty("payment_id")
     private String paymentId;
 
+    // read from the incoming message only, never published in outgoing events
+    @JsonProperty(value = "razorpay_signature", access = JsonProperty.Access.WRITE_ONLY)
+    private String razorpaySignature;
+
     private String orderId;
     private OrderDTO order;
     private String userId;

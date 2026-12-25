@@ -1,13 +1,20 @@
 package com.swiftride.paymentservice.Handlers;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.razorpay.RazorpayException;
+import com.razorpay.Utils;
+import com.swiftride.paymentservice.DTOs.OrderDTO;
 import com.swiftride.paymentservice.DTOs.PaymentDoneDTO;
 import com.swiftride.paymentservice.Entities.Payment;
 import com.swiftride.paymentservice.Enums.PaymentStatus;
 import com.swiftride.paymentservice.Repositories.PaymentRepository;
 import com.swiftride.paymentservice.Services.KafkaProducerService;
+import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 
@@ -23,34 +30,51 @@ public class PaymentDoneHandler {
     @Autowired
     ObjectMapper objectMapper;
 
+    @Value("${razorpay.key.RAZORPAY_KEY_SECRET}")
+    String razorpayKeySecret;
+
     public void handle (PaymentDoneDTO message) {
         try {
             Optional<Payment> existingPayment = paymentRepository.findByRideId(message.getRideId());
 
             if (existingPayment.isEmpty()) {
-                throw new RuntimeException("no payment exists for this ride!");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no payment exists for this ride!");
             }
 
             Payment payment = existingPayment.get();
 
-            if (message.getPaymentId() == null || message.getOrderId() == null) {
-                payment.setStatus(PaymentStatus.failed);
-                paymentRepository.save(payment);
+            if (!payment.getUserId().equals(message.getUserId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "this payment belongs to another user!");
+            }
 
-                throw new RuntimeException("Error in payment service: Payment ID and Order ID are missing!");
+            // a repeated request succeeds but must not credit the captain twice
+            if (payment.getStatus() == PaymentStatus.success) {
+                return;
+            }
+
+            if (message.getPaymentId() == null || message.getOrderId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "payment ID and order ID are required!");
+            }
+
+            // the payment stays pending, so a forged request cannot affect the real one
+            if (!isSignatureValid(payment.getOrderId(), message)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid payment signature!");
             }
 
             payment.setPaymentId(message.getPaymentId());
             payment.setStatus(PaymentStatus.success);
 
-            paymentRepository.save(payment);
+            // atomic, so of two simultaneous requests only one publishes the event
+            if (paymentRepository.markSuccess(payment.getId(), message.getPaymentId()) == 0) {
+                return;
+            }
 
             PaymentDoneDTO event = new PaymentDoneDTO();
 
             event.setFare(payment.getTotalAmount());
             event.setPaymentId(payment.getPaymentId());
             event.setOrderId(payment.getOrderId());
-            event.setOrder(message.getOrder());
+            event.setOrder(toOrderDTO(payment));
             event.setUserId(payment.getUserId());
             event.setRideId(payment.getRideId());
             event.setCaptainId(payment.getCaptainId());
@@ -58,12 +82,53 @@ public class PaymentDoneHandler {
             String jsonEvent =
                     objectMapper.writeValueAsString(event);
 
-            kafkaProducerService.sendMessage("payment-settled", jsonEvent);
-            kafkaProducerService.sendMessage("ride-completed-notify-user", jsonEvent);
-            kafkaProducerService.sendMessage("update-captain-earnings", jsonEvent);
+            try {
+                kafkaProducerService.sendMessage("payment-settled", jsonEvent);
+            }
+            catch (Exception e) {
+                // back to pending, so the same request can be retried
+                paymentRepository.markPending(payment.getId());
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "could not settle the payment, try again!", e);
+            }
+        }
+        catch (ResponseStatusException e) {
+            throw e;
         }
         catch (Exception e) {
             throw new RuntimeException("Something went wrong while handling payment-done handler!" + e.getMessage(), e);
         }
+    }
+
+    // uses the order ID we stored, so a signature from another order cannot be reused
+    private boolean isSignatureValid(String storedOrderId, PaymentDoneDTO message) throws RazorpayException {
+        if (message.getRazorpaySignature() == null) {
+            return false;
+        }
+
+        JSONObject attributes = new JSONObject();
+        attributes.put("razorpay_order_id", storedOrderId);
+        attributes.put("razorpay_payment_id", message.getPaymentId());
+        attributes.put("razorpay_signature", message.getRazorpaySignature());
+
+        return Utils.verifyPaymentSignature(attributes, razorpayKeySecret);
+    }
+
+    // built from the database because the order in the message comes from the browser
+    private OrderDTO toOrderDTO(Payment payment) {
+        OrderDTO order = new OrderDTO();
+
+        order.setId(payment.getId());
+        order.setPaymentId(payment.getPaymentId());
+        order.setOrderId(payment.getOrderId());
+        order.setRideId(payment.getRideId());
+        order.setCaptainId(payment.getCaptainId());
+        order.setUserId(payment.getUserId());
+        order.setTotalAmount(payment.getTotalAmount());
+        order.setCaptainCommission(payment.getCaptainCommission());
+        order.setPlatformCommission(payment.getPlatformCommission());
+        order.setStatus(payment.getStatus().name());
+        order.setIdempotencyKey(payment.getIdempotencyKey());
+
+        return order;
     }
 }
