@@ -13,6 +13,7 @@ import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -61,15 +62,40 @@ public class PaymentDoneHandler {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid payment signature!");
             }
 
-            // atomic, so of two simultaneous requests only one publishes the event
-            if (paymentRepository.markSuccess(payment.getId(), message.getPaymentId()) == 0) {
-                return;
-            }
+            settle(payment, message.getPaymentId());
+        }
+        catch (ResponseStatusException e) {
+            throw e;
+        }
+        catch (Exception e) {
+            throw new RuntimeException("Something went wrong while handling payment-done handler!" + e.getMessage(), e);
+        }
+    }
 
-            // changed only after the update: doing it earlier makes JPA save it first, and the update then matches nothing
-            payment.setPaymentId(message.getPaymentId());
-            payment.setStatus(PaymentStatus.success);
+    // marks a verified payment successful and tells the other services; safe to call more than once
+    public void settle (Payment payment, String paymentId) {
+        // atomic, so of two simultaneous requests only one publishes the event
+        if (paymentRepository.markSuccess(payment.getId(), paymentId) == 0) {
+            return;
+        }
 
+        // changed only after the update: doing it earlier makes JPA save it first, and the update then matches nothing
+        payment.setPaymentId(paymentId);
+        payment.setStatus(PaymentStatus.success);
+        payment.setEventSent(false);
+
+        publishSettled(payment);
+    }
+
+    // picks up events that were not sent, because Kafka was down or the service stopped in between
+    @Scheduled(fixedDelay = 10000)
+    public void resendUnsentEvents () {
+        paymentRepository.findByStatusAndEventSentFalse(PaymentStatus.success).forEach(this::publishSettled);
+    }
+
+    // may send an event twice, so consumers must cope with repeats
+    private void publishSettled (Payment payment) {
+        try {
             PaymentDoneDTO event = new PaymentDoneDTO();
 
             event.setFare(payment.getTotalAmount());
@@ -80,23 +106,12 @@ public class PaymentDoneHandler {
             event.setRideId(payment.getRideId());
             event.setCaptainId(payment.getCaptainId());
 
-            String jsonEvent =
-                    objectMapper.writeValueAsString(event);
-
-            try {
-                kafkaProducerService.sendMessage("payment-settled", jsonEvent);
-            }
-            catch (Exception e) {
-                // back to pending, so the same request can be retried
-                paymentRepository.markPending(payment.getId());
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "could not settle the payment, try again!", e);
-            }
-        }
-        catch (ResponseStatusException e) {
-            throw e;
+            kafkaProducerService.sendMessage("payment-settled", objectMapper.writeValueAsString(event));
+            paymentRepository.markEventSent(payment.getId());
         }
         catch (Exception e) {
-            throw new RuntimeException("Something went wrong while handling payment-done handler!" + e.getMessage(), e);
+            // the payment is recorded either way; the event stays queued
+            System.out.println("payment-settled not sent for ride " + payment.getRideId() + ", will retry: " + e.getMessage());
         }
     }
 

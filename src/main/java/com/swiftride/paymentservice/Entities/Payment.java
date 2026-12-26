@@ -1,9 +1,12 @@
 package com.swiftride.paymentservice.Entities;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.swiftride.paymentservice.Enums.PaymentStatus;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+
+import java.time.Instant;
 
 @Getter
 @Setter
@@ -48,4 +51,12 @@ public class Payment {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private PaymentStatus status = PaymentStatus.pending;
+
+    @Column(name = "\"eventSent\"", nullable = false)
+    private boolean eventSent = true;
+
+    // filled in by the database
+    @JsonIgnore
+    @Column(name = "\"createdAt\"", insertable = false, updatable = false)
+    private Instant createdAt;
 }

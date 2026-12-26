@@ -7,6 +7,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.swiftride.paymentservice.Enums.PaymentStatus;
+
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<Payment, String> {
@@ -18,12 +22,17 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
     @Transactional
     @Modifying
     @Query("update Payment p set p.status = com.swiftride.paymentservice.Enums.PaymentStatus.success, " +
-            "p.paymentId = :paymentId where p.id = :id " +
+            "p.paymentId = :paymentId, p.eventSent = false where p.id = :id " +
             "and p.status <> com.swiftride.paymentservice.Enums.PaymentStatus.success")
     int markSuccess(@Param("id") Long id, @Param("paymentId") String paymentId);
 
     @Transactional
     @Modifying
-    @Query("update Payment p set p.status = com.swiftride.paymentservice.Enums.PaymentStatus.pending where p.id = :id")
-    void markPending(@Param("id") Long id);
+    @Query("update Payment p set p.eventSent = true where p.id = :id")
+    void markEventSent(@Param("id") Long id);
+
+    // successful payments whose event has not reached Kafka yet
+    List<Payment> findByStatusAndEventSentFalse(PaymentStatus status);
+
+    List<Payment> findByStatusAndCreatedAtAfter(PaymentStatus status, Instant since);
 }

@@ -25,10 +25,6 @@ public class PaymentService {
     ) {
         PaymentStrategy strategy = paymentFactory.create(provider);
 
-        String fetchedProvider = strategy.getProviderName();
-
-        System.out.println("PROVIDER NAME::::::::: " + fetchedProvider);
-
         return strategy.createOrder(userId, fare, rideId, captainId);
     }
 }

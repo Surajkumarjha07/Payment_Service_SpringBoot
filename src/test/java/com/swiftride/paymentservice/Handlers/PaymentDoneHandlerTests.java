@@ -22,6 +22,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -133,14 +134,25 @@ class PaymentDoneHandlerTests {
     }
 
     @Test
-    void failedSendLeavesThePaymentRetryable() throws Exception {
+    void failedSendKeepsTheEventQueued() throws Exception {
         doThrow(new IllegalStateException("broker down")).when(producer).sendMessage(any(), any());
 
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-                () -> handler.handle(message("user_1", "order_1", sign("order_1", "pay_1"))));
+        handler.handle(message("user_1", "order_1", sign("order_1", "pay_1")));
 
-        assertEquals(503, error.getStatusCode().value());
-        verify(repository).markPending(1L);
+        assertFalse(payment.isEventSent());
+        verify(repository, never()).markEventSent(any());
+    }
+
+    @Test
+    void queuedEventsAreSentLater() throws Exception {
+        payment.setStatus(PaymentStatus.success);
+        payment.setPaymentId("pay_1");
+        when(repository.findByStatusAndEventSentFalse(PaymentStatus.success)).thenReturn(List.of(payment));
+
+        handler.resendUnsentEvents();
+
+        verify(producer).sendMessage(eq("payment-settled"), any());
+        verify(repository).markEventSent(1L);
     }
 
     private void assertRejected(PaymentDoneDTO message, int status) {
