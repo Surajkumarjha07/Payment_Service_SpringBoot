@@ -11,8 +11,9 @@ import com.swiftride.paymentservice.Services.PaymentIdempotencyService;
 import com.swiftride.paymentservice.strategies.interfaces.PaymentStrategy;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -32,22 +33,17 @@ public class RazorpayPaymentStrategy implements PaymentStrategy {
     @Override
     public PaymentResponse createOrder(String userId, Double fare, String rideId, String captainId) {
         String idempotencyKey = paymentIdempotencyService.createIdempotencyKey(rideId, userId);
-        boolean isFirstAttempt = paymentIdempotencyService.claimIdempotencyKey(idempotencyKey, Duration.ofMinutes(10));
 
-        if (!isFirstAttempt) {
-            Object existing = paymentIdempotencyService.getResult(idempotencyKey);
-
-            if (existing.equals(PaymentStatus.pending)) {
-                throw new DuplicateKeyException("Duplicate Payment tried! System blocked it.");
-            }
-
-            return (PaymentResponse) existing;
-        }
-
-        Optional<Payment> existingPayment = paymentRepository.findByIdempotencyKey(idempotencyKey);
+        // a retry reuses the order already made for this ride, however long ago that was
+        Optional<Payment> existingPayment = paymentRepository.findByRideId(rideId);
 
         if (existingPayment.isPresent()) {
-            throw new DuplicateKeyException("Duplicate Payment tried! System blocked it.");
+            return reuseOrder(existingPayment.get(), userId);
+        }
+
+        // short lock, so two simultaneous requests cannot each create an order
+        if (!paymentIdempotencyService.claimIdempotencyKey(idempotencyKey, Duration.ofSeconds(30))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "payment is already being started, try again!");
         }
 
         double platformCommission = Math.round((float) (fare * 0.20));
@@ -83,17 +79,34 @@ public class RazorpayPaymentStrategy implements PaymentStrategy {
                     order.get("status")
             );
 
-            PaymentResponse response = PaymentResponse.of(razorpayOrderDetails, savedOrder);
-
-            // storing response in redis to prevent duplicate payments
-            paymentIdempotencyService.markCompleted(idempotencyKey, response, Duration.ofMinutes(10));
-
-            return response;
+            return PaymentResponse.of(razorpayOrderDetails, savedOrder);
         }
         catch (RazorpayException e) {
-            paymentIdempotencyService.evictKey(idempotencyKey);
             throw new RuntimeException("Error in create-order service: " + e.getMessage(), e);
         }
+        finally {
+            // the saved payment now guards against duplicates; after a failure the user can retry at once
+            paymentIdempotencyService.evictKey(idempotencyKey);
+        }
+    }
+
+    private PaymentResponse reuseOrder(Payment payment, String userId) {
+        if (!payment.getUserId().equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "this payment belongs to another user!");
+        }
+
+        if (payment.getStatus() == PaymentStatus.success) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "this ride is already paid!");
+        }
+
+        PaymentResponse.RazorpayOrderDetails razorpayOrderDetails = new PaymentResponse.RazorpayOrderDetails(
+                payment.getOrderId(),
+                Math.round(payment.getTotalAmount() * 100),
+                "INR",
+                "created"
+        );
+
+        return PaymentResponse.of(razorpayOrderDetails, payment);
     }
 
     @Override
