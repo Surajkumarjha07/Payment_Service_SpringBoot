@@ -115,7 +115,7 @@ class PaymentDoneHandlerTests {
 
     @Test
     void verifyEndpointTakesTheUserFromTheHeader() throws Exception {
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new paymentController(null, handler)).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new paymentController(null, handler, null)).build();
         // the body claims to be user_1, which must be ignored
         String body = mapper.createObjectNode()
                 .put("fare", "100")

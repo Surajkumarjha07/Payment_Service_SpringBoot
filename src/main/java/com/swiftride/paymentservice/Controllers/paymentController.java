@@ -5,6 +5,7 @@ import com.swiftride.paymentservice.DTOs.PaymentDoneDTO;
 import com.swiftride.paymentservice.Handlers.PaymentDoneHandler;
 import com.swiftride.paymentservice.DTOs.PaymentResponse;
 import com.swiftride.paymentservice.Services.PaymentService;
+import com.swiftride.paymentservice.Services.RideService;
 import org.json.JSONObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +21,10 @@ public class paymentController {
 
     private final PaymentDoneHandler paymentDoneHandler;
 
-    public paymentController(PaymentService paymentService, PaymentDoneHandler paymentDoneHandler) {
+    private final RideService rideService;
+
+    public paymentController(PaymentService paymentService, PaymentDoneHandler paymentDoneHandler, RideService rideService) {
+        this.rideService = rideService;
         this.paymentService = paymentService;
         this.paymentDoneHandler = paymentDoneHandler;
     }
@@ -28,27 +32,18 @@ public class paymentController {
     @PostMapping("/create-order")
     public ResponseEntity<?> createOrder (
             @RequestBody CreateOrderDTO request,
-            @RequestHeader(value = "x-user-payload", required = false) String userPayload
+            @RequestHeader("x-user-payload") String userPayload
     ) {
-        JSONObject payload = new JSONObject(userPayload);
+        String userId = new JSONObject(userPayload).getString("userId");
 
-        System.out.println("PAYLOAD ::::::::::::::: " + payload);
-
-        if (
-            request.getCaptainId() == null ||
-            request.getRideId() == null ||
-            request.getFare() == null
-        ) {
-            return ResponseEntity.badRequest().body(
-                    Map.of(
-                            "message", "credentials missing!",
-                            "captainId", request.getCaptainId()
-                    )
-            );
+        if (request.getRideId() == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "rideId is missing!"));
         }
 
         try {
-            PaymentResponse response = paymentService.createOrder(payload.getString("userId"), Double.parseDouble(request.getFare()), request.getRideId(), request.getCaptainId(), request.getProvider(), request.getIdempotencyKey());
+            RideService.PaymentDetails ride = rideService.getPaymentDetails(request.getRideId(), userId);
+
+            PaymentResponse response = paymentService.createOrder(userId, ride.fare(), request.getRideId(), ride.captainId(), request.getProvider(), request.getIdempotencyKey());
 
             if (response == null) {
                 return ResponseEntity
@@ -57,6 +52,9 @@ public class paymentController {
             }
 
             return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        }
+        catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(Map.of("message", String.valueOf(e.getReason())));
         }
         catch (Exception e) {
             throw new RuntimeException("Error in create-order controller: " + e.getMessage(), e);
