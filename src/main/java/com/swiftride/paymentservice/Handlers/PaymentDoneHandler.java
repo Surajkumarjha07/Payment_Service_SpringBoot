@@ -61,13 +61,14 @@ public class PaymentDoneHandler {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid payment signature!");
             }
 
-            payment.setPaymentId(message.getPaymentId());
-            payment.setStatus(PaymentStatus.success);
-
             // atomic, so of two simultaneous requests only one publishes the event
             if (paymentRepository.markSuccess(payment.getId(), message.getPaymentId()) == 0) {
                 return;
             }
+
+            // changed only after the update: doing it earlier makes JPA save it first, and the update then matches nothing
+            payment.setPaymentId(message.getPaymentId());
+            payment.setStatus(PaymentStatus.success);
 
             PaymentDoneDTO event = new PaymentDoneDTO();
 

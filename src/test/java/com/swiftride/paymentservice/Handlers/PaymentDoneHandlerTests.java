@@ -54,7 +54,13 @@ class PaymentDoneHandlerTests {
         payment.setCaptainCommission(80.0);
         payment.setPlatformCommission(20.0);
         when(repository.findByRideId("ride_1")).thenReturn(Optional.of(payment));
-        when(repository.markSuccess(1L, "pay_1")).thenReturn(1);
+        // JPA writes pending changes to the database before running the update, so the
+        // payment must be untouched here or the update would match no row
+        when(repository.markSuccess(1L, "pay_1")).thenAnswer(call -> {
+            assertEquals(PaymentStatus.pending, payment.getStatus());
+            assertNull(payment.getPaymentId());
+            return 1;
+        });
     }
 
     @Test
