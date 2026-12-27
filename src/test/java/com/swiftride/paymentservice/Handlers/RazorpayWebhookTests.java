@@ -1,6 +1,6 @@
 package com.swiftride.paymentservice.Handlers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.swiftride.paymentservice.Controllers.RazorpayWebhookController;
 import com.swiftride.paymentservice.Entities.Payment;
 import com.swiftride.paymentservice.Enums.PaymentStatus;

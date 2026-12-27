@@ -14,5 +14,4 @@ public class OrderDTO {
     private Double captainCommission;
     private Double platformCommission;
     private String status;
-    private String idempotencyKey;
 }

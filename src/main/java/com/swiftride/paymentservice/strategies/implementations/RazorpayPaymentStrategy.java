@@ -7,16 +7,16 @@ import com.swiftride.paymentservice.DTOs.PaymentResponse;
 import com.swiftride.paymentservice.Entities.Payment;
 import com.swiftride.paymentservice.Enums.PaymentStatus;
 import com.swiftride.paymentservice.Repositories.PaymentRepository;
-import com.swiftride.paymentservice.Services.PaymentIdempotencyService;
 import com.swiftride.paymentservice.strategies.interfaces.PaymentStrategy;
+import io.github.surajkumarjha07.idempotency_core.annotation.Idempotent;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 @Component
 public class RazorpayPaymentStrategy implements PaymentStrategy {
@@ -27,23 +27,14 @@ public class RazorpayPaymentStrategy implements PaymentStrategy {
     @Autowired
     PaymentRepository paymentRepository;
 
-    @Autowired
-    PaymentIdempotencyService paymentIdempotencyService;
-
     @Override
+    @Idempotent(key = "#userId + ':' + #rideId", ttl = 10, timeUnit = TimeUnit.MINUTES)
     public PaymentResponse createOrder(String userId, Double fare, String rideId, String captainId) {
-        String idempotencyKey = paymentIdempotencyService.createIdempotencyKey(rideId, userId);
-
-        // a retry reuses the order already made for this ride, however long ago that was
+        // @Idempotent forgets a request after its ttl; the saved payment does not
         Optional<Payment> existingPayment = paymentRepository.findByRideId(rideId);
 
         if (existingPayment.isPresent()) {
             return reuseOrder(existingPayment.get(), userId);
-        }
-
-        // short lock, so two simultaneous requests cannot each create an order
-        if (!paymentIdempotencyService.claimIdempotencyKey(idempotencyKey, Duration.ofSeconds(30))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "payment is already being started, try again!");
         }
 
         double platformCommission = Math.round((float) (fare * 0.20));
@@ -67,7 +58,6 @@ public class RazorpayPaymentStrategy implements PaymentStrategy {
             payment.setCaptainCommission(captainCommission);
             payment.setTotalAmount(fare);
             payment.setPlatformCommission(platformCommission);
-            payment.setIdempotencyKey(idempotencyKey);
             payment.setStatus(PaymentStatus.pending);
 
             Payment savedOrder = paymentRepository.save(payment);
@@ -83,10 +73,6 @@ public class RazorpayPaymentStrategy implements PaymentStrategy {
         }
         catch (RazorpayException e) {
             throw new RuntimeException("Error in create-order service: " + e.getMessage(), e);
-        }
-        finally {
-            // the saved payment now guards against duplicates; after a failure the user can retry at once
-            paymentIdempotencyService.evictKey(idempotencyKey);
         }
     }
 

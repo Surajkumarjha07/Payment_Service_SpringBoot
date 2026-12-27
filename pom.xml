@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.15</version>
+		<version>4.0.10</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.swiftride</groupId>
@@ -71,8 +71,8 @@
 		</dependency>
 
 		<dependency>
-			<groupId>org.springframework.kafka</groupId>
-			<artifactId>spring-kafka</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-kafka</artifactId>
 			<scope>compile</scope>
 		</dependency>
 
@@ -83,8 +83,8 @@
 		</dependency>
 
 		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.flywaydb</groupId>
@@ -92,8 +92,15 @@
 		</dependency>
 		<dependency>
 			<groupId>me.paulschwarz</groupId>
-			<artifactId>springboot3-dotenv</artifactId>
+			<artifactId>springboot4-dotenv</artifactId>
 			<version>5.1.0</version>
+		</dependency>
+
+<!--	my own idempotency-library-->
+		<dependency>
+			<groupId>io.github.surajkumarjha07</groupId>
+			<artifactId>idempotency-autoconfigure</artifactId>
+			<version>0.0.4</version>
 		</dependency>
 	</dependencies>
 

@@ -1,6 +1,6 @@
 package com.swiftride.paymentservice.Handlers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.razorpay.RazorpayException;
 import com.razorpay.Utils;
 import com.swiftride.paymentservice.DTOs.OrderDTO;
@@ -143,7 +143,6 @@ public class PaymentDoneHandler {
         order.setCaptainCommission(payment.getCaptainCommission());
         order.setPlatformCommission(payment.getPlatformCommission());
         order.setStatus(payment.getStatus().name());
-        order.setIdempotencyKey(payment.getIdempotencyKey());
 
         return order;
     }

@@ -43,7 +43,13 @@ public class paymentController {
         try {
             RideService.PaymentDetails ride = rideService.getPaymentDetails(request.getRideId(), userId);
 
-            PaymentResponse response = paymentService.createOrder(userId, ride.fare(), request.getRideId(), ride.captainId(), request.getProvider(), request.getIdempotencyKey());
+            PaymentResponse response = paymentService.createOrder(
+                    userId,
+                    ride.fare(),
+                    request.getRideId(),
+                    ride.captainId(),
+                    request.getProvider()
+            );
 
             if (response == null) {
                 return ResponseEntity

@@ -45,9 +45,6 @@ public class Payment {
     @Column(name = "\"platform_commission\"", nullable = false)
     private Double platformCommission;
 
-    @Column(name = "\"idempotencyKey\"", unique = true, nullable = false)
-    private String idempotencyKey;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private PaymentStatus status = PaymentStatus.pending;
@@ -55,7 +52,6 @@ public class Payment {
     @Column(name = "\"eventSent\"", nullable = false)
     private boolean eventSent = true;
 
-    // filled in by the database
     @JsonIgnore
     @Column(name = "\"createdAt\"", insertable = false, updatable = false)
     private Instant createdAt;

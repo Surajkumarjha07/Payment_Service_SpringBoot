@@ -6,5 +6,4 @@ import lombok.Data;
 public class CreateOrderDTO {
     private String rideId;
     private String provider;
-    private String idempotencyKey;
 }

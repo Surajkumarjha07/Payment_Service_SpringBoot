@@ -38,7 +38,7 @@ class CreateOrderTests {
         rides.start();
         RideService rideService = new RideService("http://127.0.0.1:" + rides.getAddress().getPort());
         mvc = MockMvcBuilders.standaloneSetup(new paymentController(payments, mock(PaymentDoneHandler.class), rideService)).build();
-        when(payments.createOrder(any(), any(), any(), any(), any(), any())).thenReturn(new PaymentResponse());
+        when(payments.createOrder(any(), any(), any(), any(), any())).thenReturn(new PaymentResponse());
     }
 
     @AfterEach
@@ -56,7 +56,7 @@ class CreateOrderTests {
     @Test
     void chargesTheStoredFareNotTheOneSent() throws Exception {
         createOrder().andExpect(status().isCreated());
-        verify(payments).createOrder("user-1", 500.0, "ride-1", "real-captain", "razorpay", null);
+        verify(payments).createOrder("user-1", 500.0, "ride-1", "real-captain", "razorpay");
     }
 
     @Test

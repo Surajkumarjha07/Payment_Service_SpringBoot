@@ -20,8 +20,7 @@ public class PaymentService {
             Double fare,
             String rideId,
             String captainId,
-            String provider,
-            String idempotencyKey
+            String provider
     ) {
         PaymentStrategy strategy = paymentFactory.create(provider);
 
